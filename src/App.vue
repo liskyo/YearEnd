@@ -6,6 +6,9 @@ import SoundboardBar from './components/SoundboardBar.vue'
 import LotteryStage from './components/LotteryStage.vue'
 import DecibelStage from './components/DecibelStage.vue'
 import EmployeeWallStage from './components/EmployeeWallStage.vue'
+import OathStage from './components/OathStage.vue'
+import DanceBattleStage from './components/DanceBattleStage.vue'
+import FinaleStage from './components/FinaleStage.vue'
 import SettingsDrawer from './components/SettingsDrawer.vue'
 import AwardsModal from './components/AwardsModal.vue'
 
@@ -51,8 +54,15 @@ onUnmounted(() => {
     <!-- Main Stage (KeepAlive preserves state across mode switches) -->
     <main class="flex-1 min-h-0 overflow-hidden relative">
       <KeepAlive>
-        <LotteryStage v-if="activeMode === 'lottery'" :is-active="activeMode === 'lottery' && !showSettings && !showAwards" />
+        <OathStage v-if="activeMode === 'oath'" />
+        <DanceBattleStage v-else-if="activeMode === 'dance'" />
+        <LotteryStage
+          v-else-if="activeMode === 'lottery'"
+          :is-active="activeMode === 'lottery' && !showSettings && !showAwards"
+          @go-to-decibel="activeMode = 'decibel'"
+        />
         <DecibelStage v-else-if="activeMode === 'decibel'" />
+        <FinaleStage v-else-if="activeMode === 'finale'" />
         <EmployeeWallStage v-else />
       </KeepAlive>
     </main>

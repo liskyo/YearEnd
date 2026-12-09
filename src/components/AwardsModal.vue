@@ -19,7 +19,7 @@ const activeTab = ref('all') // 'all' | 'lottery' | 'decibel'
 
 const filteredRecords = computed(() => {
   if (activeTab.value === 'lottery') {
-    return allUnifiedRecords.value.filter((r) => r.source === '幸運大抽籤')
+    return allUnifiedRecords.value.filter((r) => r.source === '幸運大抽籤' || r.source === '希望牆心願加碼')
   }
   if (activeTab.value === 'decibel') {
     return allUnifiedRecords.value.filter((r) => r.source === '大聲公換現金')

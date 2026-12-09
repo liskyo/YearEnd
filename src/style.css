@@ -8,7 +8,7 @@
   #app {
     height: 100%;
     overflow: hidden;
-    background-color: #07080d;
+    background-color: #060a08;
     font-family: 'Noto Sans TC', system-ui, sans-serif;
   }
 
@@ -17,23 +17,24 @@
     height: 6px;
   }
   ::-webkit-scrollbar-track {
-    background: #0e111a;
+    background: #0b130f;
   }
   ::-webkit-scrollbar-thumb {
-    background: #2a334d;
+    background: #1f352a;
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #f5c451;
+    background: #34d399;
   }
 }
 
 .stage-radial-bg {
   background:
-    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(245, 196, 81, 0.12) 0%, transparent 65%),
-    radial-gradient(ellipse 55% 40% at 85% 90%, rgba(255, 46, 84, 0.1) 0%, transparent 60%),
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(52, 211, 153, 0.14) 0%, transparent 65%),
+    radial-gradient(ellipse 60% 45% at 50% 10%, rgba(245, 196, 81, 0.1) 0%, transparent 60%),
+    radial-gradient(ellipse 55% 40% at 85% 90%, rgba(255, 46, 84, 0.09) 0%, transparent 60%),
     radial-gradient(ellipse 55% 40% at 15% 90%, rgba(255, 122, 26, 0.08) 0%, transparent 60%),
-    #07080d;
+    #060a08;
 }
 
 .gold-gradient-text {

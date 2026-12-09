@@ -22,9 +22,12 @@ const isEditingTitle = ref(false)
 const titleInputRef = ref(null)
 
 const modes = [
-  { id: 'lottery', label: '🎰 幸運大抽籤' },
-  { id: 'decibel', label: '📢 大聲公換現金' },
-  { id: 'wall', label: '🎵 員工工號點播牆' },
+  { id: 'oath', label: '🍻 深耕誓師' },
+  { id: 'dance', label: '💃 歌舞爭霸' },
+  { id: 'lottery', label: '🎰 幸運摸彩' },
+  { id: 'decibel', label: '📢 分貝換現金' },
+  { id: 'finale', label: '🎶 大合唱謝幕' },
+  { id: 'wall', label: '🎵 工號點播' },
 ]
 
 function startEditTitle() {
@@ -37,7 +40,7 @@ function startEditTitle() {
 
 function finishEditTitle() {
   if (!state.eventTitle.trim()) {
-    state.eventTitle = '2026 年度盛典・幸運與熱血之夜'
+    state.eventTitle = '🌱 2027 GUCHII 尾牙盛典・種下希望種子'
   }
   isEditingTitle.value = false
 }
@@ -72,19 +75,19 @@ function finishEditTitle() {
       </div>
     </div>
 
-    <!-- Center: 3 Mode Capsule Switcher -->
+    <!-- Center: Mode Capsule Switcher -->
     <nav
-      class="flex items-center gap-1.5 p-1.5 rounded-full bg-stage-void/90 border border-stage-border shadow-inner shrink-0"
+      class="flex items-center gap-1 p-1 rounded-full bg-stage-void/90 border border-stage-border shadow-inner shrink-0"
     >
       <button
         v-for="mode in modes"
         :key="mode.id"
         type="button"
         @click="emit('update:activeMode', mode.id)"
-        class="px-4 py-1.5 rounded-full text-sm xl:text-base font-bold tracking-wide transition-all duration-200 whitespace-nowrap"
+        class="px-3 py-1.5 rounded-full text-xs xl:text-sm font-bold tracking-wide transition-all duration-200 whitespace-nowrap"
         :class="
           activeMode === mode.id
-            ? 'bg-gradient-to-r from-gold via-amber-energy to-crimson text-stage-void shadow-gold-glow scale-[1.02]'
+            ? 'bg-gradient-to-r from-sprout via-gold to-amber-energy text-stage-void shadow-gold-glow scale-[1.02]'
             : 'text-slate-300 hover:text-white hover:bg-white/5'
         "
       >

@@ -18,11 +18,14 @@ const {
   loadMock120Employees,
   bindLocalAudioFiles,
   resetLotteryProgress,
+  resetTableDraws,
+  updateTableCount,
   resetAllData,
 } = usePartyStore()
 
 const activeTab = ref('employees') // 'employees' | 'prizes' | 'decibel'
 const pasteText = ref('')
+const tableCountInput = ref(state.tables.length)
 const confirmResetAll = ref(false)
 
 function handleImportText() {
@@ -190,6 +193,50 @@ function handleResetAll() {
 
           <!-- Tab 2: Prizes -->
           <div v-if="activeTab === 'prizes'" class="space-y-4">
+            <!-- Table Dance Settings -->
+            <div class="p-4 rounded-2xl bg-stage-card border border-crimson/40 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-black text-crimson-glow">💃 桌次上台伴舞設定</h3>
+                <button
+                  type="button"
+                  @click="resetTableDraws"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-crimson/15 border border-crimson/40 text-crimson-glow text-xs font-bold"
+                >
+                  <RotateCcw class="w-3 h-3" />
+                  <span>重置桌次抽籤</span>
+                </button>
+              </div>
+              <div class="grid grid-cols-3 gap-2.5 items-end text-xs">
+                <div>
+                  <label class="text-slate-400">總桌數</label>
+                  <input
+                    v-model.number="tableCountInput"
+                    type="number"
+                    min="1"
+                    max="60"
+                    class="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-stage-void border border-stage-border font-mono text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label class="text-slate-400">單次抽出桌數</label>
+                  <input
+                    v-model.number="state.tableDrawCount"
+                    type="number"
+                    min="1"
+                    max="10"
+                    class="w-full mt-1 px-2.5 py-1.5 rounded-lg bg-stage-void border border-stage-border font-mono text-white outline-none"
+                  />
+                </div>
+                <button
+                  type="button"
+                  @click="updateTableCount(tableCountInput)"
+                  class="py-2 rounded-lg bg-gold text-stage-void font-black text-xs"
+                >
+                  套用桌數
+                </button>
+              </div>
+            </div>
+
             <div class="flex items-center justify-between">
               <button
                 type="button"

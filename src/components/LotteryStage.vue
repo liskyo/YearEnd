@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import confetti from 'canvas-confetti'
-import { RotateCcw, Sparkles, Square, Play, Zap, CheckCircle2 } from 'lucide-vue-next'
+import { Megaphone, RotateCcw, Sparkles, Square, Play, Zap, CheckCircle2 } from 'lucide-vue-next'
 import { usePartyStore } from '../composables/usePartyStore'
 import { audioEngine } from '../utils/audioEngine'
 import EmployeeIdBadge from './EmployeeIdBadge.vue'
@@ -13,21 +13,36 @@ const props = defineProps({
   },
 })
 
+const emit = defineEmits(['goToDecibel'])
+
 const {
   state,
   eligibleEmployees,
+  eligibleTables,
   getPrizeRemainingQuota,
   addBonusPrize,
   recordLotteryWinners,
   forfeitLotteryRecord,
+  recordTableDraw,
+  forfeitTableDrawRecord,
+  resetTableDraws,
+  recordWishWallBonus,
+  setPendingDecibelTarget,
   addToast,
 } = usePartyStore()
 
 const selectedPrizeId = ref(state.prizes[0]?.id || '')
-const phase = ref('idle') // 'idle' | 'rolling' | 'decelerating' | 'revealed'
+const phase = ref('idle') // 'idle' | 'rolling' | 'decelerating' | 'revealed' | 'wish'
 const rollingCandidates = ref([])
 const currentWinners = ref([]) // array of { record, employee }
 const showBonusForm = ref(false)
+const showWishForm = ref(false)
+const lastWishCard = ref(null)
+const wishForm = ref({
+  empId: state.employees[0]?.id || '',
+  wishText: '希望團隊業績長紅，身體健康！',
+  cashValue: 3000,
+})
 const bonusForm = ref({
   name: '長官現場加碼紅包',
   cashValue: 10000,
@@ -37,22 +52,37 @@ const bonusForm = ref({
 let rollTimer = null
 let decelRaf = null
 
-const selectedPrize = computed(() => state.prizes.find((p) => p.id === selectedPrizeId.value) || state.prizes[0])
+const isTableDanceMode = computed(() => selectedPrizeId.value === 'TABLE_DANCE')
+
+const selectedPrize = computed(() => {
+  if (isTableDanceMode.value) {
+    return {
+      id: 'TABLE_DANCE',
+      name: '💃 桌次上台伴舞',
+      reward: '抽中桌次上台熱舞，下台前至「大聲公換現金」喊聲領獎金！',
+      drawCount: state.tableDrawCount || 1,
+    }
+  }
+  return state.prizes.find((p) => p.id === selectedPrizeId.value) || state.prizes[0]
+})
 
 const remainingQuota = computed(() => {
+  if (isTableDanceMode.value) return eligibleTables.value.length
   if (!selectedPrize.value) return 0
   return getPrizeRemainingQuota(selectedPrize.value.id)
 })
 
+const activePool = computed(() => (isTableDanceMode.value ? eligibleTables.value : eligibleEmployees.value))
+
 const actualDrawCount = computed(() => {
   if (!selectedPrize.value) return 0
-  return Math.min(selectedPrize.value.drawCount || 1, remainingQuota.value, eligibleEmployees.value.length)
+  return Math.min(selectedPrize.value.drawCount || 1, remainingQuota.value, activePool.value.length)
 })
 
 watch(
   () => state.prizes,
   (list) => {
-    if (!list.find((p) => p.id === selectedPrizeId.value)) {
+    if (selectedPrizeId.value !== 'TABLE_DANCE' && !list.find((p) => p.id === selectedPrizeId.value)) {
       selectedPrizeId.value = list[0]?.id || ''
     }
   },
@@ -70,12 +100,15 @@ function pickRandomDistinct(pool, count) {
 
 function startRolling() {
   if (!selectedPrize.value) return
-  if (remainingQuota.value <= 0) {
+  if (isTableDanceMode.value && remainingQuota.value <= 0) {
+    resetTableDraws()
+    addToast('所有桌次皆已上台過一輪，已自動重置並開啟新一輪！', 'info')
+  } else if (remainingQuota.value <= 0) {
     addToast(`「${selectedPrize.value.name}」名額已全數抽完，請切換獎項或使用現場加碼！`, 'warning')
     return
   }
-  if (eligibleEmployees.value.length === 0) {
-    addToast('所有未中獎同仁皆已抽完！', 'warning')
+  if (activePool.value.length === 0) {
+    addToast(isTableDanceMode.value ? '已無未上台桌次！' : '所有未中獎同仁皆已抽完！', 'warning')
     return
   }
 
@@ -84,7 +117,7 @@ function startRolling() {
   const count = actualDrawCount.value
 
   rollTimer = setInterval(() => {
-    rollingCandidates.value = pickRandomDistinct(eligibleEmployees.value, count)
+    rollingCandidates.value = pickRandomDistinct(activePool.value, count)
     audioEngine.playTick()
   }, 65)
 }
@@ -96,10 +129,11 @@ function stopAndReveal() {
   phase.value = 'decelerating'
 
   const count = actualDrawCount.value
-  const finalWinners = pickRandomDistinct(eligibleEmployees.value, count)
+  const finalWinners = pickRandomDistinct(activePool.value, count)
   const duration = 1800
   const startTime = performance.now()
   let lastTickProgress = 0
+  let landedOnFinal = false
 
   const step = (now) => {
     const elapsed = now - startTime
@@ -107,10 +141,14 @@ function stopAndReveal() {
     // EaseOutQuart
     const eased = 1 - Math.pow(1 - t, 4)
 
-    // Slow down tick frequency as eased approaches 1
-    if (eased - lastTickProgress > 0.08 + t * 0.14) {
+    // Slow down tick frequency as eased approaches 1; land on finalWinners for the last beat
+    if (!landedOnFinal && eased >= 0.92) {
+      landedOnFinal = true
+      rollingCandidates.value = finalWinners
+      audioEngine.playTick()
+    } else if (!landedOnFinal && eased - lastTickProgress > 0.08 + t * 0.14) {
       lastTickProgress = eased
-      rollingCandidates.value = pickRandomDistinct(eligibleEmployees.value, count)
+      rollingCandidates.value = pickRandomDistinct(activePool.value, count)
       audioEngine.playTick()
     }
 
@@ -118,7 +156,9 @@ function stopAndReveal() {
       decelRaf = requestAnimationFrame(step)
     } else {
       rollingCandidates.value = finalWinners
-      const records = recordLotteryWinners(selectedPrize.value, finalWinners)
+      const records = isTableDanceMode.value
+        ? recordTableDraw(finalWinners)
+        : recordLotteryWinners(selectedPrize.value, finalWinners)
       currentWinners.value = records.map((rec, i) => ({
         record: rec,
         employee: finalWinners[i],
@@ -167,6 +207,22 @@ function toggleDraw() {
 }
 
 function handleForfeitAndRedraw(winnerEntry) {
+  if (isTableDanceMode.value) {
+    forfeitTableDrawRecord(winnerEntry.record.id)
+    winnerEntry.record.status = '棄權'
+    if (eligibleTables.value.length > 0) {
+      const [replacement] = pickRandomDistinct(eligibleTables.value, 1)
+      const [newRec] = recordTableDraw([replacement])
+      const idx = currentWinners.value.findIndex((w) => w.record.id === winnerEntry.record.id)
+      if (idx !== -1) {
+        currentWinners.value[idx] = { record: newRec, employee: replacement }
+      }
+      audioEngine.playWinCelebration()
+      fireGoldConfetti()
+    }
+    return
+  }
+
   forfeitLotteryRecord(winnerEntry.record.id)
   winnerEntry.record.status = '棄權'
 
@@ -183,6 +239,11 @@ function handleForfeitAndRedraw(winnerEntry) {
   }
 }
 
+function goShoutForTable(tableObj) {
+  setPendingDecibelTarget(tableObj)
+  emit('goToDecibel')
+}
+
 function submitBonusPrize() {
   if (!bonusForm.value.name.trim()) return
   const created = addBonusPrize({
@@ -195,6 +256,26 @@ function submitBonusPrize() {
   showBonusForm.value = false
   phase.value = 'idle'
   currentWinners.value = []
+}
+
+function submitWishBonus() {
+  const emp = state.employees.find((e) => e.id === wishForm.value.empId) || {
+    id: wishForm.value.empId || 'WISH',
+    dept: '希望牆心願卡',
+    name: wishForm.value.empId || '幸運同仁',
+  }
+  const rec = recordWishWallBonus({
+    empId: emp.id,
+    dept: emp.dept,
+    name: emp.name,
+    wishText: wishForm.value.wishText.trim(),
+    cashValue: wishForm.value.cashValue,
+  })
+  lastWishCard.value = { rec, emp, wishText: wishForm.value.wishText.trim() }
+  showWishForm.value = false
+  phase.value = 'wish'
+  audioEngine.playWinCelebration()
+  fireGoldConfetti()
 }
 
 function handleKeydown(e) {
@@ -250,18 +331,109 @@ onUnmounted(() => {
             餘 {{ getPrizeRemainingQuota(prize.id) }}/{{ prize.totalQuota }}
           </span>
         </button>
-      </div>
 
-      <!-- Quick Bonus Button -->
-      <div class="relative shrink-0">
+        <!-- Dedicated Table Dance Draw Pill -->
         <button
           type="button"
-          @click="showBonusForm = !showBonusForm"
+          :disabled="phase === 'rolling' || phase === 'decelerating'"
+          @click="
+            () => {
+              selectedPrizeId = 'TABLE_DANCE'
+              phase = 'idle'
+              currentWinners = []
+            }
+          "
+          class="px-4 py-2 rounded-xl border text-sm font-bold transition-all whitespace-nowrap flex items-center gap-2 disabled:opacity-60"
+          :class="
+            selectedPrizeId === 'TABLE_DANCE'
+              ? 'bg-gradient-to-r from-crimson/30 via-amber-energy/25 to-gold/25 border-crimson-glow text-gold-bright shadow-crimson-glow'
+              : 'bg-stage-card border-crimson/40 text-crimson-glow hover:border-crimson-glow'
+          "
+        >
+          <span>💃 桌次上台伴舞</span>
+          <span class="px-2 py-0.5 rounded-md text-xs font-mono tabular-nums bg-stage-void text-gold">
+            餘 {{ eligibleTables.length }}/{{ state.tables.length }} 桌
+          </span>
+        </button>
+      </div>
+
+      <!-- Quick Bonus & Hope Wall Wish Buttons -->
+      <div class="relative shrink-0 flex items-center gap-2">
+        <button
+          type="button"
+          @click="
+            () => {
+              showWishForm = !showWishForm
+              showBonusForm = false
+            }
+          "
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-sprout to-sprout-deep text-stage-void font-black text-sm shadow-gold-glow hover:scale-[1.02] transition-transform"
+        >
+          <span>🌱 希望牆心願加碼</span>
+        </button>
+
+        <button
+          type="button"
+          @click="
+            () => {
+              showBonusForm = !showBonusForm
+              showWishForm = false
+            }
+          "
           class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-energy to-crimson text-white font-black text-sm shadow-energy-glow hover:scale-[1.02] transition-transform"
         >
           <Zap class="w-4 h-4" />
           <span>⚡ 長官現場加碼</span>
         </button>
+
+        <!-- Hope Wall Wish Popover -->
+        <div
+          v-if="showWishForm"
+          class="absolute right-0 top-12 w-80 p-4 rounded-2xl bg-stage-elevated border border-sprout/60 shadow-2xl z-40 space-y-3"
+        >
+          <div class="text-sm font-black text-sprout-bright flex items-center justify-between">
+            <span>🌱 長官希望牆心願加碼</span>
+            <button type="button" @click="showWishForm = false" class="text-slate-400 hover:text-white text-xs">
+              關閉
+            </button>
+          </div>
+          <div>
+            <label class="text-xs text-slate-400">署名同仁（選擇工號）</label>
+            <select
+              v-model="wishForm.empId"
+              class="w-full mt-1 px-3 py-1.5 rounded-lg bg-stage-void border border-stage-border focus:border-sprout text-sm text-white outline-none"
+            >
+              <option v-for="e in state.employees" :key="e.id" :value="e.id">
+                {{ e.id }} - {{ e.name }}（{{ e.dept }}）
+              </option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs text-slate-400">心願卡內容</label>
+            <input
+              v-model="wishForm.wishText"
+              type="text"
+              class="w-full mt-1 px-3 py-1.5 rounded-lg bg-stage-void border border-stage-border focus:border-sprout text-sm text-white outline-none"
+            />
+          </div>
+          <div>
+            <label class="text-xs text-slate-400">加碼紅包金額 (NT$)</label>
+            <input
+              v-model.number="wishForm.cashValue"
+              type="number"
+              min="0"
+              step="500"
+              class="w-full mt-1 px-3 py-1.5 rounded-lg bg-stage-void border border-stage-border focus:border-sprout text-sm font-mono text-white outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            @click="submitWishBonus"
+            class="w-full py-2 rounded-xl bg-gradient-to-r from-sprout to-gold text-stage-void font-black text-sm hover:opacity-95"
+          >
+            🌱 實現心願並公開頒獎！
+          </button>
+        </div>
 
         <!-- 3-Second Inline Bonus Popover -->
         <div
@@ -317,22 +489,27 @@ onUnmounted(() => {
 
     <!-- Center Hero Stage -->
     <div
-      class="flex-1 min-h-0 rounded-3xl border border-stage-border/90 bg-stage-elevated/70 backdrop-blur-md p-6 flex flex-col items-center justify-between relative overflow-hidden"
+      class="flex-1 min-h-0 rounded-3xl border border-stage-border/90 bg-stage-elevated/70 backdrop-blur-md p-4 xl:p-6 flex flex-col items-center justify-between relative overflow-hidden"
     >
       <!-- Selected Prize Banner -->
-      <div v-if="selectedPrize" class="text-center space-y-1 z-10">
-        <div class="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-gold/10 border border-gold/30 text-gold text-xs font-bold tracking-widest">
+      <div v-if="selectedPrize" class="text-center space-y-0.5 z-10 shrink-0">
+        <div class="inline-flex items-center gap-2 px-3.5 py-0.5 rounded-full bg-gold/10 border border-gold/30 text-gold text-xs font-bold tracking-widest">
           <Sparkles class="w-3.5 h-3.5" />
-          <span>未中獎候選池：{{ eligibleEmployees.length }} 人 ・ 單次抽出 {{ selectedPrize.drawCount }} 人</span>
+          <span v-if="isTableDanceMode">
+            未上台桌次池：{{ eligibleTables.length }} 桌 ・ 單次抽出 {{ selectedPrize.drawCount }} 桌
+          </span>
+          <span v-else>
+            未中獎候選池：{{ eligibleEmployees.length }} 人 ・ 單次抽出 {{ selectedPrize.drawCount }} 人
+          </span>
         </div>
-        <h2 class="text-3xl xl:text-4xl font-black gold-gradient-text tracking-wide pt-1">
+        <h2 class="text-2xl xl:text-4xl font-black gold-gradient-text tracking-wide pt-0.5">
           {{ selectedPrize.name }}
         </h2>
-        <p class="text-lg xl:text-xl font-bold text-amber-energy">{{ selectedPrize.reward }}</p>
+        <p class="text-sm xl:text-lg font-bold text-amber-energy">{{ selectedPrize.reward }}</p>
       </div>
 
       <!-- Rolling / Revealed Cards Area -->
-      <div class="w-full max-w-6xl flex-1 flex items-center justify-center my-3 min-h-0 overflow-y-auto">
+      <div class="w-full max-w-6xl flex-1 flex items-center justify-center my-2 min-h-0 overflow-y-auto">
         <!-- Idle State -->
         <div v-if="phase === 'idle'" class="text-center space-y-3">
           <div
@@ -344,6 +521,24 @@ onUnmounted(() => {
             準備抽出 <span class="text-gold-bright font-black">{{ actualDrawCount }}</span> 位幸運得主
           </p>
           <p class="text-sm text-slate-500">點擊下方「開始抽獎」或直接按下空白鍵（Spacebar）</p>
+        </div>
+
+        <!-- Hope Wall Wish Card Reveal -->
+        <div v-else-if="phase === 'wish' && lastWishCard" class="w-full max-w-xl mx-auto">
+          <div class="rounded-3xl p-6 border-2 border-sprout bg-gradient-to-b from-sprout/20 via-stage-card to-stage-void text-center shadow-gold-glow space-y-3">
+            <div class="text-xs font-bold tracking-widest text-sprout-bright">🌱 希望成真・長官心願特別加碼</div>
+            <div class="text-4xl font-black text-white">{{ lastWishCard.emp.name }}</div>
+            <div class="text-sm text-slate-300">{{ lastWishCard.emp.dept }}</div>
+            <div class="p-3 rounded-xl bg-stage-void/80 border border-sprout/40 text-lg font-bold text-gold-bright">
+              「{{ lastWishCard.wishText }}」
+            </div>
+            <div class="text-2xl font-black text-gold font-mono">
+              獲得加碼紅包 NT$ {{ lastWishCard.rec.cashValue.toLocaleString() }}
+            </div>
+            <div class="flex justify-center pt-1">
+              <EmployeeIdBadge :employee="lastWishCard.emp" size="md" />
+            </div>
+          </div>
         </div>
 
         <!-- Rolling / Decelerating State -->
@@ -384,7 +579,7 @@ onUnmounted(() => {
           <div
             v-for="item in currentWinners"
             :key="item.record.id"
-            class="relative rounded-2xl p-5 border-2 bg-gradient-to-b from-gold/20 via-stage-card to-stage-void text-center transition-all"
+            class="relative rounded-2xl p-4 xl:p-5 border-2 bg-gradient-to-b from-gold/20 via-stage-card to-stage-void text-center transition-all"
             :class="
               item.record.status === '棄權'
                 ? 'border-slate-700 opacity-50'
@@ -405,18 +600,32 @@ onUnmounted(() => {
 
             <div class="text-xs font-bold text-emerald-400 flex items-center justify-center gap-1 mb-1">
               <CheckCircle2 class="w-3.5 h-3.5" />
-              <span>恭喜中獎</span>
+              <span>{{ isTableDanceMode ? '有請上台伴舞！' : '恭喜中獎' }}</span>
             </div>
 
             <div class="text-sm font-bold text-slate-300">{{ item.employee.dept }}</div>
             <div
-              class="font-black text-white my-2 tracking-wide truncate"
-              :class="currentWinners.length === 1 ? 'text-5xl xl:text-6xl' : 'text-3xl xl:text-4xl'"
+              class="font-black text-white my-1.5 tracking-wide truncate"
+              :class="currentWinners.length === 1 ? 'text-4xl xl:text-5xl' : 'text-2xl xl:text-4xl'"
             >
               {{ item.employee.name }}
             </div>
 
-            <div class="mt-3 flex justify-center">
+            <div v-if="isTableDanceMode" class="mt-2 flex flex-col items-center gap-2">
+              <span class="px-3 py-1 rounded-lg bg-stage-void border border-gold/40 font-mono text-sm font-bold text-gold">
+                {{ item.employee.id }}
+              </span>
+              <button
+                v-if="item.record.status !== '棄權'"
+                type="button"
+                @click="goShoutForTable(item.employee)"
+                class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-crimson via-amber-energy to-gold text-stage-void font-black text-sm shadow-energy-glow hover:scale-[1.03] transition-transform"
+              >
+                <Megaphone class="w-4 h-4" />
+                <span>下台前喊聲！前往大聲公換現金</span>
+              </button>
+            </div>
+            <div v-else class="mt-3 flex justify-center">
               <EmployeeIdBadge :employee="item.employee" :size="currentWinners.length === 1 ? 'lg' : 'md'" />
             </div>
           </div>
@@ -427,9 +636,9 @@ onUnmounted(() => {
       <div class="shrink-0 z-10 flex items-center gap-4">
         <button
           type="button"
-          :disabled="phase === 'decelerating' || (phase !== 'rolling' && remainingQuota <= 0)"
+          :disabled="phase === 'decelerating' || (!isTableDanceMode && phase !== 'rolling' && remainingQuota <= 0)"
           @click="toggleDraw"
-          class="inline-flex items-center gap-3 px-10 py-3.5 rounded-2xl font-black text-xl tracking-wider transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+          class="inline-flex items-center gap-3 px-10 py-3 rounded-2xl font-black text-lg xl:text-xl tracking-wider transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
           :class="
             phase === 'rolling'
               ? 'bg-gradient-to-r from-crimson to-amber-energy text-white shadow-crimson-glow scale-105'
@@ -445,7 +654,9 @@ onUnmounted(() => {
                 : phase === 'decelerating'
                   ? '命運減速揭曉中...'
                   : remainingQuota <= 0
-                    ? '本獎項名額已抽完'
+                    ? isTableDanceMode
+                      ? '全部桌次已輪完！開始新一輪（Space）'
+                      : '本獎項名額已抽完'
                     : '開始抽獎！（Space）'
             }}
           </span>

@@ -1,15 +1,17 @@
 <script setup>
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import confetti from 'canvas-confetti'
 import { Flame, Mic, MicOff, Play, RotateCcw, Search, Sliders, Trophy } from 'lucide-vue-next'
 import { usePartyStore } from '../composables/usePartyStore'
 import { audioEngine } from '../utils/audioEngine'
 import EmployeeIdBadge from './EmployeeIdBadge.vue'
 
-const { state, recordDecibelChallenge, addToast } = usePartyStore()
+const { state, drawnTableIds, pendingDecibelTarget, setPendingDecibelTarget, recordDecibelChallenge, addToast } = usePartyStore()
 
+const challengerTab = ref('table') // 'table' | 'employee'
 const searchQuery = ref('')
-const selectedEmpId = ref(state.employees[0]?.id || '')
+const selectedChallengerId = ref(state.tables[0]?.id || state.employees[0]?.id || '')
+const tableHeadcount = ref(10)
 const sensitivity = ref(1.0)
 const noiseFloorOffset = ref(0)
 
@@ -28,6 +30,17 @@ let analyser = null
 let rafId = null
 let countdownTimer = null
 
+const sortedTables = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  const base = [...state.tables].sort((a, b) => {
+    const aDrawn = drawnTableIds.value.has(a.id) ? 1 : 0
+    const bDrawn = drawnTableIds.value.has(b.id) ? 1 : 0
+    return bDrawn - aDrawn
+  })
+  if (!q) return base
+  return base.filter((t) => t.id.toLowerCase().includes(q) || t.name.toLowerCase().includes(q))
+})
+
 const filteredEmployees = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return state.employees.slice(0, 30)
@@ -36,9 +49,34 @@ const filteredEmployees = computed(() => {
   )
 })
 
-const selectedEmployee = computed(
-  () => state.employees.find((e) => e.id === selectedEmpId.value) || state.employees[0]
+const selectedEmployee = computed(() => {
+  if (challengerTab.value === 'table') {
+    return state.tables.find((t) => t.id === selectedChallengerId.value) || state.tables[0]
+  }
+  return state.employees.find((e) => e.id === selectedChallengerId.value) || state.employees[0]
+})
+
+watch(
+  pendingDecibelTarget,
+  (target) => {
+    if (target) {
+      challengerTab.value = 'table'
+      selectedChallengerId.value = target.id
+      setPendingDecibelTarget(null)
+    }
+  },
+  { immediate: true }
 )
+
+watch(challengerTab, (tab) => {
+  searchQuery.value = ''
+  if (tab === 'table') {
+    const firstDrawn = sortedTables.value[0]
+    if (firstDrawn) selectedChallengerId.value = firstDrawn.id
+  } else {
+    if (state.employees[0]) selectedChallengerId.value = state.employees[0].id
+  }
+})
 
 const sortedTiers = computed(() => [...state.decibelTiers].sort((a, b) => b.minDb - a.minDb))
 
@@ -190,7 +228,8 @@ function beginShoutPhase() {
 
 function finishChallenge() {
   phase.value = 'result'
-  const record = recordDecibelChallenge(selectedEmployee.value, peakDb.value)
+  const count = challengerTab.value === 'table' ? Math.max(1, Number(tableHeadcount.value) || 1) : 1
+  const record = recordDecibelChallenge(selectedEmployee.value, peakDb.value, count)
   lastResult.value = record
   audioEngine.playWinCelebration()
 
@@ -232,8 +271,38 @@ onUnmounted(() => {
       class="col-span-12 lg:col-span-3 rounded-3xl bg-stage-elevated/80 border border-stage-border p-4 flex flex-col gap-3 min-h-0"
     >
       <div class="text-sm font-black text-gold-bright flex items-center justify-between">
-        <span>🎤 選擇參賽者</span>
-        <span class="text-xs font-normal text-slate-400">點工號播出場樂</span>
+        <span>🎤 下台喊聲對象</span>
+        <span class="text-[11px] font-normal text-slate-400">
+          {{ challengerTab === 'table' ? '伴舞桌次優先' : '點工號播出場樂' }}
+        </span>
+      </div>
+
+      <!-- Mode Switcher: Table Dance vs Individual -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stage-void border border-stage-border">
+        <button
+          type="button"
+          @click="challengerTab = 'table'"
+          class="py-1.5 rounded-lg text-xs font-bold transition-colors"
+          :class="
+            challengerTab === 'table'
+              ? 'bg-gradient-to-r from-crimson/80 to-amber-energy text-white'
+              : 'text-slate-400 hover:text-white'
+          "
+        >
+          💃 伴舞桌次
+        </button>
+        <button
+          type="button"
+          @click="challengerTab = 'employee'"
+          class="py-1.5 rounded-lg text-xs font-bold transition-colors"
+          :class="
+            challengerTab === 'employee'
+              ? 'bg-gold text-stage-void'
+              : 'text-slate-400 hover:text-white'
+          "
+        >
+          👤 個人挑戰
+        </button>
       </div>
 
       <!-- Search -->
@@ -242,20 +311,51 @@ onUnmounted(() => {
         <input
           v-model="searchQuery"
           type="text"
-          placeholder="搜尋工號或姓名..."
+          :placeholder="challengerTab === 'table' ? '搜尋桌次編號或桌名...' : '搜尋工號或姓名...'"
           class="w-full pl-9 pr-3 py-2 rounded-xl bg-stage-void border border-stage-border focus:border-gold text-sm text-white outline-none"
         />
       </div>
 
+      <!-- Table List -->
+      <div v-if="challengerTab === 'table'" class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+        <div
+          v-for="tbl in sortedTables"
+          :key="tbl.id"
+          @click="selectedChallengerId = tbl.id"
+          class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border cursor-pointer transition-all"
+          :class="
+            selectedChallengerId === tbl.id
+              ? 'bg-gold/15 border-gold text-white shadow-gold-glow'
+              : 'bg-stage-card/70 border-stage-border/60 text-slate-300 hover:border-gold/40'
+          "
+        >
+          <div class="min-w-0">
+            <div class="text-sm font-black truncate flex items-center gap-2">
+              <span>{{ tbl.name }}</span>
+              <span
+                v-if="drawnTableIds.has(tbl.id)"
+                class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-crimson/25 text-crimson-glow border border-crimson/40"
+              >
+                已抽中上台
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-400">{{ tbl.dept }}</div>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-md bg-stage-void border border-gold/30 font-mono text-xs font-bold text-gold">
+            {{ tbl.id }}
+          </span>
+        </div>
+      </div>
+
       <!-- Employee List -->
-      <div class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+      <div v-else class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
         <div
           v-for="emp in filteredEmployees"
           :key="emp.id"
-          @click="selectedEmpId = emp.id"
+          @click="selectedChallengerId = emp.id"
           class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition-all"
           :class="
-            selectedEmpId === emp.id
+            selectedChallengerId === emp.id
               ? 'bg-gold/15 border-gold text-white'
               : 'bg-stage-card/70 border-stage-border/60 text-slate-300 hover:border-gold/40'
           "
@@ -301,14 +401,35 @@ onUnmounted(() => {
       class="col-span-12 lg:col-span-6 rounded-3xl bg-stage-elevated/80 border border-stage-border p-6 flex flex-col items-center justify-between relative overflow-hidden"
     >
       <!-- Challenger Header -->
-      <div v-if="selectedEmployee" class="flex items-center gap-4 z-10">
+      <div v-if="selectedEmployee" class="flex flex-wrap items-center justify-center gap-4 z-10">
         <div class="text-center">
-          <div class="text-xs font-bold tracking-widest text-amber-energy uppercase">CURRENT CHALLENGER</div>
-          <div class="flex items-center gap-3 mt-1">
-            <span class="text-3xl font-black text-white">{{ selectedEmployee.name }}</span>
-            <EmployeeIdBadge :employee="selectedEmployee" size="md" />
+          <div class="text-xs font-bold tracking-widest text-sprout-bright uppercase">
+            齊喊口號：WE ARE GUCHII ！！！
           </div>
-          <div class="text-xs text-slate-400 mt-0.5">{{ selectedEmployee.dept }}</div>
+          <div class="flex items-center gap-3 mt-1 justify-center">
+            <span class="text-3xl font-black text-white">{{ selectedEmployee.name }}</span>
+            <span
+              v-if="selectedEmployee.dept === '上台伴舞桌次'"
+              class="px-3 py-1 rounded-lg bg-stage-void border border-gold/50 font-mono text-sm font-bold text-gold"
+            >
+              {{ selectedEmployee.id }}
+            </span>
+            <EmployeeIdBadge v-else :employee="selectedEmployee" size="md" />
+          </div>
+          <div class="flex items-center justify-center gap-3 mt-1 text-xs text-slate-400">
+            <span>{{ selectedEmployee.dept }}</span>
+            <label v-if="challengerTab === 'table'" class="inline-flex items-center gap-1.5 text-gold-bright font-bold">
+              <span>該桌人數：</span>
+              <input
+                v-model.number="tableHeadcount"
+                type="number"
+                min="1"
+                max="30"
+                class="w-14 px-2 py-0.5 rounded-md bg-stage-void border border-gold/40 font-mono text-center text-white outline-none"
+              />
+              <span>人</span>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -377,8 +498,14 @@ onUnmounted(() => {
             class="w-full max-w-lg rounded-2xl p-4 bg-gradient-to-r from-gold/20 via-amber-energy/15 to-crimson/20 border border-gold text-center"
           >
             <div class="text-sm font-bold text-gold-bright">{{ lastResult.tierLabel }}</div>
-            <div class="text-3xl font-black text-white mt-1">
-              獲得獎金 <span class="text-gold-bright font-mono">NT$ {{ lastResult.cashValue.toLocaleString() }}</span>
+            <div class="text-2xl xl:text-3xl font-black text-white mt-1">
+              <template v-if="lastResult.headcount > 1">
+                每人 <span class="text-sprout-bright font-mono">${{ lastResult.perPersonCash.toLocaleString() }}</span> × {{ lastResult.headcount }} 人 =
+                <span class="text-gold-bright font-mono">NT$ {{ lastResult.cashValue.toLocaleString() }}</span>
+              </template>
+              <template v-else>
+                獲得獎金 <span class="text-gold-bright font-mono">NT$ {{ lastResult.cashValue.toLocaleString() }}</span>
+              </template>
             </div>
           </div>
         </template>
@@ -465,7 +592,14 @@ onUnmounted(() => {
                 <div class="text-[11px] font-mono text-gold">{{ rec.peakDb.toFixed(1) }} dB ・ ${{ rec.cashValue.toLocaleString() }}</div>
               </div>
             </div>
+            <span
+              v-if="rec.dept === '上台伴舞桌次'"
+              class="px-2.5 py-0.5 rounded-md bg-stage-void border border-gold/30 font-mono text-xs font-bold text-gold shrink-0"
+            >
+              {{ rec.empId }}
+            </span>
             <EmployeeIdBadge
+              v-else
               :employee="{ id: rec.empId, name: rec.name, dept: rec.dept }"
               size="sm"
             />

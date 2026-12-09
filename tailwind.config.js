@@ -5,10 +5,15 @@ export default {
     extend: {
       colors: {
         stage: {
-          void: '#07080D',
-          elevated: '#0E111A',
-          card: '#141926',
-          border: '#232A3E',
+          void: '#060A08',
+          elevated: '#0B130F',
+          card: '#111D17',
+          border: '#1F352A',
+        },
+        sprout: {
+          DEFAULT: '#34D399',
+          bright: '#6EE7B7',
+          deep: '#059669',
         },
         gold: {
           DEFAULT: '#F5C451',

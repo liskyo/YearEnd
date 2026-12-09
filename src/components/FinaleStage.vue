@@ -1,39 +1,95 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import confetti from 'canvas-confetti'
-import { Flame, Music, RotateCcw, Sparkles } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Edit3, Flame, Music, RotateCcw, Sparkles } from 'lucide-vue-next'
 import { audioEngine } from '../utils/audioEngine'
+
+const LYRICS_STORAGE_KEY = 'guchii_finale_lyrics_v1'
 
 const selectedSong = ref('insist') // 'insist' | 'today'
 const starlightMode = ref(false)
+const isEditingLyrics = ref(false)
 const shoutCount = ref(0) // 0 -> 1 -> 2 -> 3
+const activeLineIdx = ref(0)
+const lineRefs = ref([])
 
-const songs = {
+const defaultSongs = {
   insist: {
     title: '《堅持》翁立友',
     subtitle: '堅毅打拚・草根逆襲的靈魂戰歌',
     quote: '「有人出世著好命，阮是用命底打拚！嘸驚失敗慢慢向前走，運命不是天註定，只要用心來打拚，一定唱出阮的名！」',
-    lines: [
-      '頭前的路 不知多長多難行',
-      '堅定的心 伴阮向前走',
-      '請你相信 阮的雙手會打拚',
-      '總有一天 一定唱出阮的名！',
-    ],
+    rawLyrics: `頭前的路 不知多長多難行
+堅定的心 伴阮向前走
+請你相信 阮的雙手會打拚
+總有一天 一定唱出阮的名！
+（可點擊右上角「貼上完整歌詞」，貼入整首歌詞並點選逐句提詞）`,
   },
   today: {
     title: '《今天》劉德華',
     subtitle: '榮耀慶收・兄弟並肩的真情流露',
     quote: '「等了好久 終於等到今天，夢了好久 終於把夢實現……前途漫漫任我闖，幸虧還有你在身旁！」',
-    lines: [
-      '等了好久 終於等到今天',
-      '夢了好久 終於把夢實現',
-      '前途漫漫任我闖 幸虧還有你在身旁',
-      '那些不變的風霜 早就無所謂 累也不說累！',
-    ],
+    rawLyrics: `等了好久 終於等到今天
+夢了好久 終於把夢實現
+前途漫漫任我闖 幸虧還有你在身旁
+那些不變的風霜 早就無所謂 累也不說累！
+（可點擊右上角「貼上完整歌詞」，貼入整首歌詞並點選逐句提詞）`,
   },
 }
 
-const currentSong = computed(() => songs[selectedSong.value])
+function loadSavedLyrics() {
+  try {
+    const raw = localStorage.getItem(LYRICS_STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      return {
+        insist: parsed.insist ?? defaultSongs.insist.rawLyrics,
+        today: parsed.today ?? defaultSongs.today.rawLyrics,
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    insist: defaultSongs.insist.rawLyrics,
+    today: defaultSongs.today.rawLyrics,
+  }
+}
+
+const lyricsMap = ref(loadSavedLyrics())
+
+watch(
+  lyricsMap,
+  (val) => {
+    try {
+      localStorage.setItem(LYRICS_STORAGE_KEY, JSON.stringify(val))
+    } catch {
+      // ignore
+    }
+  },
+  { deep: true }
+)
+
+const currentSong = computed(() => defaultSongs[selectedSong.value])
+
+const parsedLines = computed(() => {
+  return (lyricsMap.value[selectedSong.value] || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+})
+
+watch(selectedSong, () => {
+  activeLineIdx.value = 0
+})
+
+function selectLine(idx) {
+  const maxIdx = Math.max(0, parsedLines.value.length - 1)
+  activeLineIdx.value = Math.max(0, Math.min(maxIdx, idx))
+  nextTick(() => {
+    const el = lineRefs.value[activeLineIdx.value]
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  })
+}
 
 function triggerShout() {
   if (shoutCount.value < 3) {
@@ -116,32 +172,79 @@ function triggerShout() {
       </div>
     </div>
 
-    <!-- Center: Lyrics + Final 3-Shout Finale -->
+    <!-- Center: Lyrics Teleprompter + Final 3-Shout Finale -->
     <div class="flex-1 min-h-0 grid grid-cols-12 gap-4">
       <!-- Left: Chorus Lyrics -->
-      <div class="col-span-12 lg:col-span-7 rounded-3xl bg-stage-elevated/85 border border-sprout/40 p-6 flex flex-col justify-between">
-        <div>
-          <div class="text-xs font-bold text-sprout-bright tracking-widest">{{ currentSong.subtitle }}</div>
-          <h2 class="text-3xl font-black gold-gradient-text mt-1">{{ currentSong.title }}</h2>
+      <div class="col-span-12 lg:col-span-7 rounded-3xl bg-stage-elevated/85 border border-sprout/40 p-5 flex flex-col gap-3 min-h-0">
+        <div class="flex items-start justify-between gap-3 shrink-0">
+          <div>
+            <div class="text-xs font-bold text-sprout-bright tracking-widest">{{ currentSong.subtitle }}</div>
+            <h2 class="text-2xl xl:text-3xl font-black gold-gradient-text mt-0.5">{{ currentSong.title }}</h2>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <div v-if="!isEditingLyrics" class="flex items-center gap-1">
+              <button
+                type="button"
+                @click="selectLine(activeLineIdx - 1)"
+                class="p-1.5 rounded-lg bg-stage-card border border-stage-border text-slate-300 hover:text-white"
+                title="上一句"
+              >
+                <ChevronUp class="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                @click="selectLine(activeLineIdx + 1)"
+                class="p-1.5 rounded-lg bg-stage-card border border-stage-border text-slate-300 hover:text-white"
+                title="下一句"
+              >
+                <ChevronDown class="w-4 h-4" />
+              </button>
+            </div>
+            <button
+              type="button"
+              @click="isEditingLyrics = !isEditingLyrics"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stage-card border border-gold/40 text-xs font-bold text-gold-bright hover:bg-gold/15"
+            >
+              <Edit3 class="w-3.5 h-3.5" />
+              <span>{{ isEditingLyrics ? '儲存並顯示提詞' : '貼上 / 編輯完整歌詞' }}</span>
+            </button>
+          </div>
         </div>
 
-        <div class="p-5 rounded-2xl bg-stage-void/80 border border-gold/30 my-3">
-          <div class="text-xs font-bold text-gold mb-2">✨ 核心金句引唱</div>
-          <p class="text-xl xl:text-2xl font-bold text-white leading-relaxed">{{ currentSong.quote }}</p>
+        <div class="p-3.5 rounded-2xl bg-stage-void/80 border border-gold/30 shrink-0">
+          <div class="text-[11px] font-bold text-gold mb-1">✨ 核心金句引唱</div>
+          <p class="text-base xl:text-lg font-bold text-white leading-relaxed">{{ currentSong.quote }}</p>
         </div>
 
-        <div class="space-y-2 text-center py-2">
+        <!-- Edit Lyrics Textarea -->
+        <textarea
+          v-if="isEditingLyrics"
+          v-model="lyricsMap[selectedSong]"
+          placeholder="請貼上完整歌詞（一行一句），儲存後可點擊任一句高亮提詞..."
+          class="flex-1 min-h-0 w-full p-4 rounded-2xl bg-stage-void border border-sprout/50 focus:border-gold text-base text-slate-100 leading-relaxed outline-none resize-none"
+        ></textarea>
+
+        <!-- Scrollable Interactive Lyrics Teleprompter -->
+        <div v-else class="flex-1 min-h-0 overflow-y-auto space-y-2.5 py-2 px-2 text-center">
           <p
-            v-for="(line, i) in currentSong.lines"
+            v-for="(line, i) in parsedLines"
             :key="i"
-            class="text-2xl xl:text-3xl font-black tracking-wider text-gold-bright"
+            :ref="(el) => (lineRefs[i] = el)"
+            @click="selectLine(i)"
+            class="cursor-pointer transition-all duration-200 rounded-xl py-1.5 px-3"
+            :class="
+              activeLineIdx === i
+                ? 'text-2xl xl:text-3xl font-black text-gold-bright bg-gold/10 border border-gold/30 scale-[1.02]'
+                : 'text-lg xl:text-xl font-bold text-slate-400 hover:text-slate-200'
+            "
           >
             {{ line }}
           </p>
         </div>
 
-        <div class="text-xs text-slate-400 text-center">
-          「每一滴汗水，都是灌溉希望的甘霖 —— 請全體圍成大馬蹄形，點亮手機星光！」
+        <div class="text-xs text-slate-400 text-center shrink-0">
+          「每一滴汗水，都是灌溉希望的甘霖 —— 點擊任一句歌詞即可高亮居中提詞！」
         </div>
       </div>
 
